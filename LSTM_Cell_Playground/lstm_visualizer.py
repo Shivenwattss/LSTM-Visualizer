@@ -1,194 +1,212 @@
+import html
 import streamlit as st
 import numpy as np
 import plotly.graph_objects as go
 import streamlit.components.v1 as components
-import html
 
 st.set_page_config(page_title="LSTM Interactive Lab", page_icon="🧠", layout="wide")
 
+# ---------- Math helpers ----------
 def sigmoid(x):
     x = np.clip(x, -60, 60)
     return 1.0 / (1.0 + np.exp(-x))
 
-def sigmoid_label(v):
-    if v < 0.05:
-        return "Almost OFF — very little information passes"
-    if v > 0.95:
-        return "Almost ON — most information passes"
-    return "PARTLY OPEN — some information passes"
+def fmt(x):
+    return f"{float(x):.3f}"
 
+def gate_status(v):
+    if v < 0.1:
+        return "Nearly closed · very little passes"
+    if v > 0.9:
+        return "Nearly open · most information passes"
+    return "Partly open · some information passes"
+
+# ---------- Consistent dark visual system ----------
 st.markdown("""
 <style>
-.block-container {max-width:1500px;padding-top:1.3rem;padding-bottom:3rem}
-.hero {padding:1.5rem 1.8rem;border-radius:20px;color:white;
-background:linear-gradient(115deg,#101b3f,#2458c5 65%,#06a6a6);margin-bottom:1rem}
-.hero h1 {font-size:2.25rem;margin:0}.hero p{margin:.45rem 0 0;opacity:.9}
-div[data-testid="stMetric"] {background:#f5f7fb;padding:12px 15px;border:1px solid #e5eaf2;border-radius:14px}
-.explain {padding:14px 16px;border-radius:13px;background:#eef5ff;border-left:4px solid #3978e7;color:#172554}
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+:root { color-scheme: dark; }
+html, body, [class*="css"] { font-family:'DM Sans',sans-serif; }
+.stApp { background:#0b1020; color:#e8eefb; }
+header[data-testid="stHeader"] { background:rgba(11,16,32,.94); }
+.block-container { max-width:1600px; padding-top:1.2rem; padding-bottom:3rem; }
+h1,h2,h3,h4 { font-family:'Space Grotesk',sans-serif !important; color:#f8fafc !important; }
+p,li,label,.stMarkdown,[data-testid="stCaptionContainer"],[data-testid="stWidgetLabel"] { color:#dbe5f5; }
+[data-testid="stSidebar"] { background:#111a2e; border-right:1px solid #263752; }
+[data-testid="stSidebar"] * { color:#e5edf9; }
+[data-testid="stMetric"] { background:#15223a; border:1px solid #304563; border-radius:15px; padding:14px 16px; }
+[data-testid="stMetricLabel"] { color:#b9c9e2 !important; }
+[data-testid="stMetricValue"] { color:#ffffff !important; }
+[data-testid="stMetricDelta"] { color:#8fe0c4 !important; }
+.stProgress > div > div { background:#26354c; }
+.stProgress [data-testid="stProgressBar"] { background:#36b9a5; }
+.stSlider [data-testid="stThumbValue"] { color:#fff; }
+.stTextInput input,.stNumberInput input { background:#17243a; color:#fff; border:1px solid #405574; }
+div[data-baseweb="select"] > div { background:#17243a; color:#fff; border-color:#405574; }
+.hero { padding:1.45rem 1.7rem; border:1px solid #29456d; border-radius:20px; color:#fff;
+background:linear-gradient(115deg,#111d38,#183c66 60%,#075b61); margin-bottom:1.2rem; }
+.hero h1 { font-size:2.25rem; margin:0; color:#fff !important; }
+.hero p { margin:.45rem 0 0; color:#d8e8ff; }
+.panel { background:#121e33; border:1px solid #2b405e; border-radius:15px; padding:15px 17px; margin:8px 0; }
+.kicker { color:#8eb7ff; font-size:.76rem; font-weight:700; letter-spacing:.1em; text-transform:uppercase; }
+.formula { background:#101a2d; border:1px solid #304563; border-left:4px solid #4c9fff; border-radius:12px; padding:12px 16px; margin:8px 0; }
+.small-note { color:#aebed6; font-size:.9rem; }
 </style>
 """, unsafe_allow_html=True)
 
 st.markdown("""
 <div class="hero">
-<h1>🧠 LSTM Interactive Lab</h1>
-<p>Move the controls. Watch information flow. Understand exactly what each gate does.</p>
+  <div class="kicker">INTERACTIVE DEEP LEARNING · LSTM CELL</div>
+  <h1>🧠 LSTM Interactive Lab</h1>
+  <p>Follow information from the inputs, through all four gate pathways, into cell memory and out as the hidden state.</p>
 </div>
 """, unsafe_allow_html=True)
 
-st.markdown("### 1 · Set the information entering the LSTM")
-st.write("In a real LSTM, each gate first calculates a number (called a logit or pre-activation), then sigmoid converts it into a value between 0 and 1.")
-
+# ---------- Controls ----------
 with st.sidebar:
-    st.header("Control the LSTM")
-    st.caption("Change the gate's pre-sigmoid input. The gate value is calculated automatically.")
-    zf = st.slider("Forget gate input (zᶠ)", -8.0, 8.0, 1.4, 0.1)
-    zi = st.slider("Input gate input (zⁱ)", -8.0, 8.0, 0.8, 0.1)
-    zo = st.slider("Output gate input (zᵒ)", -8.0, 8.0, 1.0, 0.1)
-    zg = st.slider("Candidate input (zᵍ)", -5.0, 5.0, 0.7, 0.1)
+    st.header("🎛️ LSTM controls")
+    st.caption("These controls expose the pre-activation values directly so you can isolate what each gate does.")
+    zf = st.slider("Forget gate logit · zᶠ", -8.0, 8.0, 1.4, 0.1)
+    zi = st.slider("Input gate logit · zⁱ", -8.0, 8.0, 0.8, 0.1)
+    zg = st.slider("Candidate logit · zᵍ", -5.0, 5.0, 0.7, 0.1)
+    zo = st.slider("Output gate logit · zᵒ", -8.0, 8.0, 1.0, 0.1)
     st.divider()
-    prev_c = st.slider("Previous cell memory (Cₜ₋₁)", -5.0, 5.0, 2.0, 0.1)
-    st.caption("Try setting a gate input to −8, 0, and +8 to see sigmoid's behaviour.")
+    st.caption("Previous states and current input")
+    prev_c = st.slider("Previous cell state · Cₜ₋₁", -5.0, 5.0, 2.0, 0.1)
+    prev_h = st.slider("Previous hidden state · hₜ₋₁", -1.0, 1.0, 0.35, 0.05)
+    x_t = st.slider("Current input · xₜ", -3.0, 3.0, 0.8, 0.1)
+    st.divider()
+    st.caption("Try a gate logit of −8, 0 and +8. Watch the corresponding pathway close, half-open and open.")
 
+# This is an educational single-cell view: gate logits are directly adjustable.
 f = float(sigmoid(zf))
 i = float(sigmoid(zi))
-o = float(sigmoid(zo))
 g = float(np.tanh(zg))
+o = float(sigmoid(zo))
 kept = f * prev_c
 written = i * g
 new_c = kept + written
 tanh_c = float(np.tanh(new_c))
 new_h = o * tanh_c
 
-# Gate status and formula
-st.markdown("### 2 · Watch sigmoid turn a number into a gate")
-cols = st.columns(3)
-for col, name, z, value, color in [
-    (cols[0], "FORGET GATE", zf, f, "#ef4444"),
-    (cols[1], "INPUT GATE", zi, i, "#2563eb"),
-    (cols[2], "OUTPUT GATE", zo, o, "#a855f7")
-]:
+# ---------- Gate overview ----------
+st.markdown("## 1 · Gate controls: how open is each pathway?")
+st.write("Each sigmoid gate converts its logit into a value from 0 to 1. The candidate-memory pathway uses tanh, so its value can be negative or positive.")
+cols = st.columns(4)
+gate_data = [
+    ("FORGET GATE", f, zf, "#fb7185", "σ(zᶠ)"),
+    ("INPUT GATE", i, zi, "#60a5fa", "σ(zⁱ)"),
+    ("CANDIDATE", g, zg, "#c4b5fd", "tanh(zᵍ)"),
+    ("OUTPUT GATE", o, zo, "#e879f9", "σ(zᵒ)"),
+]
+for col, (name, value, z, color, formula) in zip(cols, gate_data):
     with col:
-        st.metric(name, f"{value:.3f}", f"sigmoid({z:.1f})")
-        st.progress(float(value))
-        st.caption(sigmoid_label(value))
+        st.markdown(f'<div class="panel" style="border-top:4px solid {color};"><div class="kicker">{name}</div><div style="font-size:2rem;font-weight:700;color:#fff;margin:.25rem 0">{value:.3f}</div><div style="color:#b9c9e2">{formula} · input {z:.2f}</div></div>', unsafe_allow_html=True)
+        st.progress(float(np.clip(value if name == "CANDIDATE" else value, 0, 1)))
+        st.caption(gate_status(value) if name != "CANDIDATE" else "Candidate content · tanh range −1 to +1")
 
-# sigmoid curve with moving point
-x = np.linspace(-8, 8, 400)
-y = sigmoid(x)
+# ---------- Interactive activation graph ----------
+st.markdown("## 2 · Interactive activation graph")
+graph_choice = st.selectbox("Choose a pathway to inspect", ["All sigmoid gates", "Forget gate", "Input gate", "Output gate", "Candidate tanh"])
+xx = np.linspace(-8, 8, 500)
 fig = go.Figure()
-fig.add_trace(go.Scatter(x=x, y=y, mode="lines", name="Sigmoid curve",
-                         line=dict(color="#2563eb", width=4)))
-fig.add_trace(go.Scatter(x=[zf,zi,zo], y=[f,i,o], mode="markers+text",
-                         text=["Forget","Input","Output"], textposition="top center",
-                         marker=dict(size=13, color=["#ef4444","#2563eb","#a855f7"],
-                                     line=dict(color="white",width=2)),
-                         name="Your gate values"))
-fig.add_hline(y=0.5, line_dash="dot", line_color="#94a3b8")
-fig.add_annotation(x=0, y=0.53, text="At input 0 → sigmoid = 0.5",
-                   showarrow=False, font=dict(color="#475569",size=11))
-fig.update_layout(height=340, xaxis_title="Input to sigmoid (z)", yaxis_title="Gate value",
-                  yaxis=dict(range=[-0.04,1.08]), margin=dict(l=15,r=15,t=25,b=15),
-                  legend=dict(orientation="h",y=-.25),plot_bgcolor="white",paper_bgcolor="white")
-st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":False})
+if graph_choice == "Candidate tanh":
+    yy = np.tanh(xx)
+    fig.add_trace(go.Scatter(x=xx, y=yy, mode="lines", name="tanh curve", line=dict(color="#c4b5fd", width=4), hovertemplate="Input z = %{x:.2f}<br>tanh(z) = %{y:.4f}<extra></extra>"))
+    fig.add_trace(go.Scatter(x=[zg], y=[g], mode="markers+text", text=[f"Current ({zg:.1f}, {g:.2f})"], textposition="top center", marker=dict(size=15,color="#c4b5fd",line=dict(color="#fff",width=2)),name="Current candidate"))
+    fig.update_yaxes(range=[-1.15,1.15],title="Candidate value")
+else:
+    fig.add_trace(go.Scatter(x=xx, y=sigmoid(xx), mode="lines", name="sigmoid curve", line=dict(color="#38bdf8", width=4), hovertemplate="Logit z = %{x:.2f}<br>sigmoid(z) = %{y:.4f}<extra></extra>"))
+    selected = gate_data[:3:2] if graph_choice == "All sigmoid gates" else [next(d for d in gate_data if d[0].title() == graph_choice.title())]
+    if graph_choice == "All sigmoid gates": selected = [gate_data[0],gate_data[1],gate_data[3]]
+    for name,value,z,color,formula in selected:
+        fig.add_trace(go.Scatter(x=[z],y=[value],mode="markers+text",text=[name.title()],textposition="top center",marker=dict(size=15,color=color,line=dict(color="#fff",width=2)),name=f"{name.title()} · {value:.3f}",hovertemplate=f"{name}<br>z = %{{x:.2f}}<br>gate = %{{y:.4f}}<extra></extra>"))
+    fig.add_hline(y=.5,line_dash="dot",line_color="#64748b",annotation_text="0.5 = half open",annotation_font_color="#cbd5e1")
+    fig.update_yaxes(range=[-.05,1.12],title="Gate value")
+fig.update_layout(template="plotly_dark",height=410,margin=dict(l=20,r=20,t=35,b=35),paper_bgcolor="rgba(0,0,0,0)",plot_bgcolor="#101a2d",font=dict(color="#e5edf9",family="DM Sans"),xaxis_title="Pre-activation / logit (z)",hovermode="closest",legend=dict(orientation="h",y=-.2),uirevision="lstm-activation")
+st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":True,"scrollZoom":True})
+st.caption("Hover to read exact coordinates. Use the toolbar to zoom, pan, reset or save the graph. The highlighted points follow your sidebar controls.")
 
-with st.expander("Why does sigmoid give values near 0 or 1? Open this"):
-    st.latex(r"\\sigma(z)=\\frac{1}{1+e^{-z}}")
-    st.markdown("""
-    - A **large negative** input makes `e⁻ᶻ` very large, so the fraction gets close to **0**.
-    - An input of **0** gives `1 / (1 + 1) = 0.5`.
-    - A **large positive** input makes `e⁻ᶻ` very small, so the fraction gets close to **1**.
-
-    Important: sigmoid does **not** normally output exactly 0 or 1 for finite inputs. It approaches those values asymptotically. A gate value of 0.02 means almost closed; 0.98 means almost open.
-    """)
-    examples = [( -8, sigmoid(-8)),(-4,sigmoid(-4)),(0,sigmoid(0)),(4,sigmoid(4)),(8,sigmoid(8))]
-    st.table({"Input z":[a for a,b in examples],"Sigmoid(z)":[f"{b:.4f}" for a,b in examples]})
-
+# ---------- Full LSTM cell diagram ----------
 st.divider()
-st.markdown("### 3 · Animated LSTM cell: watch the information move")
-st.write("The moving particles represent information travelling along each pathway. Their amount/brightness changes with the gate value.")
+st.markdown("## 3 · Full animated LSTM cell")
+st.write("This is the complete single-cell pathway: the previous hidden state and current input feed the three sigmoid gates and the candidate pathway. The cell state travels along its own memory line.")
+st.markdown('<div class="panel"><span style="color:#fb7185;font-weight:700">Forget</span> · <span style="color:#60a5fa;font-weight:700">Input</span> · <span style="color:#c4b5fd;font-weight:700">Candidate</span> · <span style="color:#e879f9;font-weight:700">Output</span> · <span style="color:#34d399;font-weight:700">Cell state</span> · <span style="color:#fbbf24;font-weight:700">Hidden state</span></div>',unsafe_allow_html=True)
 
-# Animated SVG using CSS keyframes; values are calculated in Python and embedded safely.
-def particle_style(name, delay, duration="2.8s"):
-    return f"animation: travel-{name} {duration} linear {delay} infinite;"
-def opacity(v):
-    return max(0.08, min(1.0, v))
-svg_html = f"""
-<!DOCTYPE html><html><head><style>
-*{{box-sizing:border-box}} body{{margin:0;background:transparent;font-family:Arial,sans-serif}}
-.wrap{{background:linear-gradient(145deg,#101a35,#172b50);border:1px solid #263e68;border-radius:18px;padding:12px;color:#eaf2ff}}
-svg{{width:100%;height:auto;display:block}}
-.track{{fill:none;stroke:#6680a8;stroke-width:5;stroke-linecap:round;opacity:.55}}
-.node{{stroke-width:2}}
-.label{{fill:#edf4ff;font-size:15px;font-weight:700;text-anchor:middle}}
-.sub{{fill:#b7c9e8;font-size:12px;text-anchor:middle}}
-.value{{fill:#fff;font-size:15px;font-weight:bold;text-anchor:middle}}
-.particle{{filter:drop-shadow(0 0 5px currentColor)}}
-@keyframes flowA{{0%{{transform:translate(0px,0px);opacity:0}}10%{{opacity:1}}90%{{opacity:1}}100%{{transform:translate(230px,0px);opacity:0}}}}
-@keyframes flowB{{0%{{transform:translate(0px,0px);opacity:0}}10%{{opacity:1}}90%{{opacity:1}}100%{{transform:translate(230px,0px);opacity:0}}}}
-@keyframes flowC{{0%{{transform:translate(0px,0px);opacity:0}}10%{{opacity:1}}90%{{opacity:1}}100%{{transform:translate(220px,0px);opacity:0}}}}
-@keyframes pulse{{0%,100%{{transform:scale(1)}}50%{{transform:scale(1.06)}}}}
-.gate{{transform-box:fill-box;transform-origin:center;animation:pulse 2s ease-in-out infinite}}
-.dot1{{animation:flowA 2.8s linear infinite}} .dot2{{animation:flowA 2.8s linear .7s infinite}}
-.dot3{{animation:flowA 2.8s linear 1.4s infinite}}
-.dot4{{animation:flowB 2.8s linear .3s infinite}} .dot5{{animation:flowB 2.8s linear 1.1s infinite}}
-.dot6{{animation:flowC 2.8s linear .5s infinite}}
-</style></head><body>
-<div class="wrap">
-<svg viewBox="0 0 1000 470" role="img" aria-label="Animated LSTM information flow">
-  <path class="track" d="M65 125 H280"/>
-  <path class="track" d="M65 340 H280"/>
-  <path class="track" d="M400 125 H570 Q620 125 650 210"/>
-  <path class="track" d="M400 340 H570 Q620 340 650 260"/>
-  <path class="track" d="M730 235 H850"/>
-  <path class="track" d="M850 235 V365"/>
-  <rect x="15" y="80" width="105" height="90" rx="15" fill="#243d65" stroke="#8aa6d6"/>
-  <text x="67" y="112" class="label">Old memory</text><text x="67" y="140" class="value">{prev_c:.2f}</text>
-  <rect x="175" y="80" width="115" height="90" rx="15" fill="#5b2635" stroke="#fb7185" class="gate"/>
-  <text x="232" y="112" class="label">Forget</text><text x="232" y="140" class="value">{f:.2f}</text>
-  <text x="232" y="190" class="sub">retains {kept:.2f}</text>
-  <rect x="15" y="295" width="105" height="90" rx="15" fill="#3b315b" stroke="#c4b5fd"/>
-  <text x="67" y="327" class="label">Candidate</text><text x="67" y="355" class="value">{g:.2f}</text>
-  <rect x="175" y="295" width="115" height="90" rx="15" fill="#173f64" stroke="#60a5fa" class="gate"/>
-  <text x="232" y="327" class="label">Input</text><text x="232" y="355" class="value">{i:.2f}</text>
-  <text x="232" y="405" class="sub">writes {written:.2f}</text>
-  <rect x="365" y="180" width="140" height="110" rx="18" fill="#155e58" stroke="#5eead4" stroke-width="2"/>
-  <text x="435" y="215" class="label">Cell update</text><text x="435" y="247" class="value">+ </text><text x="435" y="270" class="sub">kept + written</text>
-  <rect x="575" y="180" width="150" height="110" rx="18" fill="#164e63" stroke="#67e8f9" stroke-width="2"/>
-  <text x="650" y="215" class="label">New memory</text><text x="650" y="250" class="value">{new_c:.2f}</text>
-  <rect x="790" y="180" width="120" height="110" rx="18" fill="#51245d" stroke="#e879f9" class="gate"/>
-  <text x="850" y="215" class="label">Output</text><text x="850" y="250" class="value">{o:.2f}</text>
-  <text x="850" y="310" class="sub">hidden = {new_h:.2f}</text>
-  <circle class="particle dot1" cx="130" cy="125" r="8" fill="#fb7185" style="opacity:{opacity(f):.2f}"/>
-  <circle class="particle dot2" cx="130" cy="125" r="6" fill="#fda4af" style="opacity:{opacity(f):.2f}"/>
-  <circle class="particle dot3" cx="130" cy="125" r="5" fill="#fecdd3" style="opacity:{opacity(f):.2f}"/>
-  <circle class="particle dot4" cx="130" cy="340" r="8" fill="#60a5fa" style="opacity:{opacity(i):.2f}"/>
-  <circle class="particle dot5" cx="130" cy="340" r="6" fill="#93c5fd" style="opacity:{opacity(i):.2f}"/>
-  <circle class="particle dot6" cx="745" cy="235" r="7" fill="#e879f9" style="opacity:{opacity(o):.2f}"/>
-  <text x="500" y="35" class="label">CELL STATE PATHWAY</text>
-  <text x="500" y="455" class="sub">Particle brightness indicates how open the gate is • adjust sliders to update the flow</text>
-</svg></div></body></html>
-"""
-components.html(svg_html, height=510, scrolling=False)
+# Values embedded into SVG are numeric, and all text labels are fixed literals.
+svg = f'''<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+*{{box-sizing:border-box}}body{{margin:0;background:transparent;font-family:Arial,sans-serif}}.frame{{background:linear-gradient(145deg,#101b32,#172c4d);border:1px solid #35527a;border-radius:18px;padding:10px;color:#edf4ff}}svg{{width:100%;height:auto;display:block}}.wire{{fill:none;stroke:#7188aa;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;opacity:.8}}.memory{{fill:none;stroke:#34d399;stroke-width:7;stroke-linecap:round;stroke-linejoin:round}}.label{{fill:#f1f6ff;font-size:15px;font-weight:bold;text-anchor:middle}}.small{{fill:#c4d3e9;font-size:12px;text-anchor:middle}}.value{{fill:#fff;font-size:14px;font-weight:bold;text-anchor:middle}}.gatebox{{stroke-width:2}}.pulse{{transform-box:fill-box;transform-origin:center;animation:pulse 2.2s ease-in-out infinite}}@keyframes pulse{{0%,100%{{filter:brightness(1)}}50%{{filter:brightness(1.35)}}}}
+@keyframes along{{0%{{stroke-dashoffset:180;opacity:.2}}50%{{opacity:1}}100%{{stroke-dashoffset:0;opacity:.2}}}}.flow{{fill:none;stroke-width:5;stroke-linecap:round;stroke-dasharray:12 15;animation:along 2.8s linear infinite}}.p1{{stroke:#fb7185}}.p2{{stroke:#60a5fa;animation-delay:.45s}}.p3{{stroke:#c4b5fd;animation-delay:.9s}}.p4{{stroke:#e879f9;animation-delay:1.3s}}.p5{{stroke:#34d399;animation-delay:.2s}}.p6{{stroke:#fbbf24;animation-delay:1.1s}}
+</style></head><body><div class="frame"><svg viewBox="0 0 1240 790" role="img" aria-label="Complete animated LSTM cell with forget, input, candidate, output gates, cell state and hidden state">
+<defs><marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6" fill="#91a9ca"/></marker><marker id="arrg" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6" fill="#34d399"/></marker></defs>
+<!-- outer cell boundary --> <rect x="175" y="35" width="1000" height="690" rx="28" fill="none" stroke="#49658d" stroke-width="2" stroke-dasharray="8 7"/><text x="675" y="25" class="small">LSTM MEMORY CELL · TIME STEP t</text>
+<!-- inputs and concatenation -->
+<rect x="20" y="285" width="125" height="76" rx="14" fill="#243e65" stroke="#8db5ee" stroke-width="2"/><text x="82" y="315" class="label">Previous h</text><text x="82" y="340" class="value">{prev_h:.2f}</text>
+<rect x="20" y="405" width="125" height="76" rx="14" fill="#243e65" stroke="#8db5ee" stroke-width="2"/><text x="82" y="435" class="label">Input xₜ</text><text x="82" y="460" class="value">{x_t:.2f}</text>
+<path class="wire" d="M145 323 H165 V383 H190 M145 443 H165 V383"/><rect x="190" y="342" width="105" height="82" rx="13" fill="#263b5b" stroke="#9bb5d8" stroke-width="2"/><text x="242" y="375" class="label">Concat</text><text x="242" y="399" class="small">[hₜ₋₁, xₜ]</text>
+<path class="wire" d="M295 383 H325 V140 H365 M325 383 V285 H365 M325 383 V445 H365 M325 383 V590 H365" marker-end="url(#arr)"/>
+<!-- forget gate -->
+<rect x="365" y="92" width="180" height="100" rx="16" fill="#54283b" stroke="#fb7185" class="gatebox pulse"/><text x="455" y="121" class="label">FORGET GATE</text><text x="455" y="148" class="value">σ({zf:.1f}) = {f:.3f}</text><text x="455" y="172" class="small">retain old memory</text>
+<!-- input gate -->
+<rect x="365" y="235" width="180" height="100" rx="16" fill="#183f66" stroke="#60a5fa" class="gatebox pulse"/><text x="455" y="264" class="label">INPUT GATE</text><text x="455" y="291" class="value">σ({zi:.1f}) = {i:.3f}</text><text x="455" y="315" class="small">how much to write</text>
+<!-- candidate -->
+<rect x="365" y="395" width="180" height="100" rx="16" fill="#40345f" stroke="#c4b5fd" class="gatebox pulse"/><text x="455" y="424" class="label">CANDIDATE MEMORY</text><text x="455" y="451" class="value">tanh({zg:.1f}) = {g:.3f}</text><text x="455" y="475" class="small">new content proposal</text>
+<!-- output -->
+<rect x="365" y="540" width="180" height="100" rx="16" fill="#51265e" stroke="#e879f9" class="gatebox pulse"/><text x="455" y="569" class="label">OUTPUT GATE</text><text x="455" y="596" class="value">σ({zo:.1f}) = {o:.3f}</text><text x="455" y="620" class="small">expose cell memory</text>
+<!-- old cell state and forget multiply -->
+<rect x="20" y="80" width="125" height="78" rx="13" fill="#173d3a" stroke="#34d399" stroke-width="2"/><text x="82" y="110" class="label">Old Cₜ₋₁</text><text x="82" y="137" class="value">{prev_c:.2f}</text>
+<path class="memory" d="M145 119 H205"/><circle cx="225" cy="119" r="20" fill="#174b43" stroke="#34d399" stroke-width="2"/><text x="225" y="125" class="label">×</text><path class="wire" d="M545 142 H585 V65 H225 V99" marker-end="url(#arr)"/><path class="wire" d="M245 119 H610 V325 H790" marker-end="url(#arr)"/><text x="575" y="126" class="small">{f:.2f} × {prev_c:.2f} = {kept:.2f}</text>
+<!-- input x candidate multiply -->
+<path class="wire" d="M545 285 H590 V365 H630" marker-end="url(#arr)"/><path class="wire" d="M545 445 H610 V385 H630" marker-end="url(#arr)"/><circle cx="655" cy="375" r="22" fill="#24466d" stroke="#93c5fd" stroke-width="2"/><text x="655" y="381" class="label">×</text><text x="655" y="420" class="small">{i:.2f} × {g:.2f} = {written:.2f}</text>
+<!-- addition and new cell -->
+<path class="wire" d="M675 142 H755 V325 H790" marker-end="url(#arr)"/><path class="wire" d="M677 375 H755 V345 H790" marker-end="url(#arr)"/><circle cx="815" cy="335" r="25" fill="#155e50" stroke="#34d399" stroke-width="2"/><text x="815" y="343" class="label">+</text>
+<path class="memory" d="M840 335 H900" marker-end="url(#arrg)"/><rect x="900" y="285" width="165" height="105" rx="17" fill="#164e63" stroke="#67e8f9" stroke-width="2"/><text x="982" y="316" class="label">NEW CELL STATE</text><text x="982" y="348" class="value">Cₜ = {new_c:.3f}</text><text x="982" y="372" class="small">{kept:.3f} + {written:.3f}</text>
+<!-- cell state tanh to output multiplication -->
+<path class="wire" d="M982 390 V465 H850" marker-end="url(#arr)"/><rect x="740" y="445" width="110" height="62" rx="14" fill="#243e65" stroke="#93c5fd" stroke-width="2"/><text x="795" y="471" class="label">tanh</text><text x="795" y="492" class="small">{tanh_c:.3f}</text>
+<path class="wire" d="M850 476 H875 V538 H900" marker-end="url(#arr)"/><path class="wire" d="M545 590 H655 V560 H878" marker-end="url(#arr)"/><circle cx="900" cy="560" r="22" fill="#51265e" stroke="#e879f9" stroke-width="2"/><text x="900" y="566" class="label">×</text><text x="900" y="602" class="small">{o:.3f} × {tanh_c:.3f}</text>
+<path class="wire" d="M922 560 H1000" marker-end="url(#arr)"/><rect x="1000" y="515" width="155" height="100" rx="17" fill="#58421d" stroke="#fbbf24" stroke-width="2"/><text x="1077" y="548" class="label">HIDDEN STATE</text><text x="1077" y="579" class="value">hₜ = {new_h:.3f}</text>
+<!-- moving dash overlays -->
+<path class="flow p1" d="M145 119 H225 M545 142 H585 V65 H225 V99"/><path class="flow p2" d="M325 383 V285 H365"/><path class="flow p3" d="M325 383 V445 H365"/><path class="flow p4" d="M325 383 V590 H365"/><path class="flow p5" d="M840 335 H900 H1065"/><path class="flow p6" d="M922 560 H1000 H1155"/>
+<text x="620" y="685" class="small">Moving dashed highlights show the active information pathways · change the controls to update every displayed calculation</text>
+</svg></div></body></html>'''
+components.html(svg, height=820, scrolling=False)
 
+# ---------- Step-by-step calculations ----------
 st.divider()
-st.markdown("### 4 · See the cell-state arithmetic")
-a,b,c = st.columns(3)
-a.metric("Old memory retained", f"{kept:.3f}", f"{f:.2f} × {prev_c:.2f}")
-b.metric("New information written", f"{written:.3f}", f"{i:.2f} × {g:.2f}")
-c.metric("Updated cell state", f"{new_c:.3f}")
-st.latex(r"C_t = f_t C_{t-1} + i_t\\tilde{C}_t")
-st.markdown(f"`Cₜ = ({f:.3f} × {prev_c:.2f}) + ({i:.3f} × {g:.3f}) = {new_c:.3f}`")
+st.markdown("## 4 · Follow every calculation, in order")
+st.caption("The numbers below are the exact values used in the animated diagram. Each step feeds into the next.")
+steps = [
+    ("01 · Forget gate", "Convert the forget-gate logit using sigmoid.", rf"f_t = \sigma(z_f) = \sigma({zf:.2f}) = {f:.3f}", f"Retained old memory: {f:.3f} × {prev_c:.2f} = {kept:.3f}", "#fb7185"),
+    ("02 · Input gate", "Convert the input-gate logit using sigmoid.", rf"i_t = \sigma(z_i) = \sigma({zi:.2f}) = {i:.3f}", f"The gate controls how much candidate content is written.", "#60a5fa"),
+    ("03 · Candidate memory", "Use tanh to create a candidate value between −1 and +1.", rf"\tilde{{C}}_t = \tanh(z_g) = \tanh({zg:.2f}) = {g:.3f}", f"Written candidate: {i:.3f} × {g:.3f} = {written:.3f}", "#c4b5fd"),
+    ("04 · Update cell state", "Add retained memory and the new candidate information.", rf"C_t = f_t C_{{t-1}} + i_t\tilde{{C}}_t", rf"C_t = ({f:.3f} × {prev_c:.2f}) + ({i:.3f} × {g:.3f}) = {new_c:.3f}", "#34d399"),
+    ("05 · Output gate", "Convert the output-gate logit using sigmoid.", rf"o_t = \sigma(z_o) = \sigma({zo:.2f}) = {o:.3f}", "The cell state is filtered before being exposed as the hidden state.", "#e879f9"),
+    ("06 · Hidden state", "Pass the new cell state through tanh, then multiply by the output gate.", rf"h_t = o_t\tanh(C_t)", rf"h_t = {o:.3f} × \tanh({new_c:.3f}) = {o:.3f} × {tanh_c:.3f} = {new_h:.3f}", "#fbbf24"),
+]
+for title, desc, formula, calculation, color in steps:
+    with st.expander(title, expanded=title.startswith("01") or title.startswith("04") or title.startswith("06")):
+        st.markdown(f'<div class="kicker" style="color:{color}">{html.escape(desc)}</div>',unsafe_allow_html=True)
+        st.latex(formula)
+        st.markdown(f'<div class="formula"><b>Substitute the current values</b><br><span style="color:#e5edf9">{html.escape(calculation)}</span></div>',unsafe_allow_html=True)
 
-d,e = st.columns(2)
-d.metric("tanh(new cell state)", f"{tanh_c:.3f}")
-e.metric("New hidden state", f"{new_h:.3f}", f"{o:.3f} × {tanh_c:.3f}")
-st.latex(r"h_t = o_t\\tanh(C_t)")
+# ---------- Summary and interpretation ----------
+st.divider()
+st.markdown("## 5 · Final state")
+a,b,c,d = st.columns(4)
+a.metric("Previous cell state",fmt(prev_c))
+b.metric("Updated cell state · Cₜ",fmt(new_c),delta=f"{new_c-prev_c:+.3f}")
+c.metric("tanh(Cₜ)",fmt(tanh_c))
+d.metric("Hidden state · hₜ",fmt(new_h))
+st.markdown('<div class="panel"><b>Remember the two main equations</b></div>',unsafe_allow_html=True)
+left,right = st.columns(2)
+with left:
+    st.latex(r"C_t = f_t \odot C_{t-1} + i_t \odot \tilde{C}_t")
+    st.caption("Cell state: retain selected old memory, then add selected candidate information.")
+with right:
+    st.latex(r"h_t = o_t \odot \tanh(C_t)")
+    st.caption("Hidden state: expose a gated version of the updated cell memory.")
 
-st.markdown("### 5 · Try these experiments")
-with st.expander("Experiment A: close the forget gate"):
-    st.write("Move forget gate input zᶠ to −8. Sigmoid becomes close to 0, so almost none of the previous cell memory is retained.")
-with st.expander("Experiment B: open the input gate"):
-    st.write("Move input gate input zⁱ to +8. Sigmoid becomes close to 1, so nearly all candidate memory is written into the cell state.")
-with st.expander("Experiment C: output gate nearly closed"):
-    st.write("Move output gate input zᵒ to −8. The cell state still exists, but only a small amount is exposed through the hidden state.")
-st.info("Important distinction: the sliders control the numbers entering sigmoid. Sigmoid produces the gate values. In a trained LSTM, the network learns those pre-sigmoid values from the input, previous hidden state, and trainable weights.")
+with st.expander("Important: what this visualizer simplifies"):
+    st.write("A trained LSTM normally computes each gate logit from the concatenation of the current input xₜ and previous hidden state hₜ₋₁, multiplied by learned weights and shifted by a bias. Here, the four logits are exposed as sliders so you can isolate and understand each pathway. The diagram shows where xₜ and hₜ₋₁ enter, while the sliders let you control the resulting pre-activation values directly. This is an educational single-cell calculation, not a trained LSTM model.")
+
+st.markdown("<div style='text-align:center;color:#93a4bf;font-size:12px;padding:20px 0 6px;border-top:1px solid #263752;margin-top:28px'>LSTM Interactive Lab · Streamlit · NumPy · Plotly</div>",unsafe_allow_html=True)
