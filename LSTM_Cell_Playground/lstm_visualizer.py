@@ -59,6 +59,7 @@ st.markdown("""
   <div class="kicker">INTERACTIVE DEEP LEARNING · LSTM CELL</div>
   <h1>🧠 LSTM Interactive Lab</h1>
   <p>Follow information from the inputs, through all four gate pathways, into cell memory and out as the hidden state.</p>
+  <div style="margin-top:.8rem;color:#b9c9e2;font-size:.9rem;">Created by <b style="color:#ffffff;">Shiven Watts</b> &nbsp;·&nbsp; Under the guidance of <b style="color:#ffffff;">Dr. Abhinay Kumar</b></div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -209,4 +210,100 @@ with right:
 with st.expander("Important: what this visualizer simplifies"):
     st.write("A trained LSTM normally computes each gate logit from the concatenation of the current input xₜ and previous hidden state hₜ₋₁, multiplied by learned weights and shifted by a bias. Here, the four logits are exposed as sliders so you can isolate and understand each pathway. The diagram shows where xₜ and hₜ₋₁ enter, while the sliders let you control the resulting pre-activation values directly. This is an educational single-cell calculation, not a trained LSTM model.")
 
-st.markdown("<div style='text-align:center;color:#93a4bf;font-size:12px;padding:20px 0 6px;border-top:1px solid #263752;margin-top:28px'>LSTM Interactive Lab · Streamlit · NumPy · Plotly</div>",unsafe_allow_html=True)
+# ---------- Feedback section ----------
+st.divider()
+st.markdown("## 6 · Feedback & suggestions")
+st.caption("Help us improve this interactive learning experience. Your feedback is appreciated.")
+
+with st.form("lstm_feedback_form", clear_on_submit=True):
+    rating = st.feedback("stars", key="lstm_feedback_rating")
+    feedback_email = st.text_input("Email", placeholder="you@example.com", key="lstm_feedback_email")
+    feedback_category = st.selectbox(
+        "Feedback category",
+        ["Learning experience", "Suggestion", "Bug / issue", "UI / design", "Other"],
+        key="lstm_feedback_category"
+    )
+    feedback_message = st.text_area(
+        "Your feedback",
+        placeholder="Tell us what you liked, what could be improved, or report an issue…",
+        height=130,
+        key="lstm_feedback_message"
+    )
+    feedback_submit = st.form_submit_button("📩 Submit feedback", use_container_width=True)
+
+if feedback_submit:
+    if rating is None:
+        st.warning("Please select a star rating before submitting.")
+    elif not feedback_email.strip():
+        st.warning("Please enter your email address.")
+    elif not feedback_message.strip():
+        st.warning("Please write a short feedback message.")
+    else:
+        from datetime import datetime
+        import csv
+        import os
+        import smtplib
+        from email.message import EmailMessage
+
+        feedback_record = {
+            "timestamp": datetime.now().isoformat(timespec="seconds"),
+            "visualizer": "LSTM Interactive Lab",
+            "rating": int(rating) + 1,
+            "email": feedback_email.strip(),
+            "category": feedback_category,
+            "message": feedback_message.strip(),
+        }
+        smtp_host = os.getenv("SMTP_HOST", "smtp.gmail.com")
+        smtp_port = int(os.getenv("SMTP_PORT", "587"))
+        smtp_user = os.getenv("SMTP_USER", "")
+        smtp_password = os.getenv("SMTP_PASSWORD", "")
+        feedback_to = os.getenv("FEEDBACK_TO", smtp_user)
+
+        if smtp_user and smtp_password and feedback_to:
+            try:
+                msg = EmailMessage()
+                msg["Subject"] = f"LSTM Interactive Lab feedback · {feedback_record['rating']}/5 stars"
+                msg["From"] = smtp_user
+                msg["To"] = feedback_to
+                msg["Reply-To"] = feedback_record["email"]
+                msg.set_content(
+                    f"Visualizer: {feedback_record['visualizer']}\n"
+                    f"Submitted: {feedback_record['timestamp']}\n"
+                    f"Rating: {feedback_record['rating']}/5\n"
+                    f"Category: {feedback_record['category']}\n"
+                    f"Email: {feedback_record['email']}\n\n"
+                    f"Feedback:\n{feedback_record['message']}\n\n"
+                    "Created by Shiven Watts\nUnder the guidance of Dr. Abhinay Kumar"
+                )
+                with smtplib.SMTP(smtp_host, smtp_port, timeout=20) as server:
+                    server.starttls()
+                    server.login(smtp_user, smtp_password)
+                    server.send_message(msg)
+                st.success("Thank you! Your feedback has been sent successfully.")
+            except Exception as exc:
+                st.error(f"Email sending failed ({exc}). Feedback will be saved locally instead.")
+                local_path = "lstm_feedback.csv"
+                file_exists = os.path.exists(local_path)
+                with open(local_path, "a", newline="", encoding="utf-8") as f:
+                    writer = csv.DictWriter(f, fieldnames=list(feedback_record.keys()))
+                    if not file_exists:
+                        writer.writeheader()
+                    writer.writerow(feedback_record)
+                st.success("Feedback saved locally to lstm_feedback.csv.")
+        else:
+            local_path = "lstm_feedback.csv"
+            file_exists = os.path.exists(local_path)
+            with open(local_path, "a", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, fieldnames=list(feedback_record.keys()))
+                if not file_exists:
+                    writer.writeheader()
+                writer.writerow(feedback_record)
+            st.success("Thank you! Feedback saved locally to lstm_feedback.csv. Email delivery is not configured yet.")
+
+# ---------- Branded footer ----------
+st.markdown(
+    "<div style='text-align:center;color:#93a4bf;font-size:12px;padding:20px 0 6px;border-top:1px solid #263752;margin-top:28px'>"
+    "<b>LSTM Interactive Lab</b><br>Created by Shiven Watts · Under the guidance of Dr. Abhinay Kumar<br>"
+    "Interactive learning of Deep Learning concepts · Streamlit · NumPy · Plotly</div>",
+    unsafe_allow_html=True
+)
